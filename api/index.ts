@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { unseal } from '../src/crypto.js';
-import { getEvents, isLive, LEAGUES, Ev } from '../src/events.js';
+import { getEvents, debugEvents, isLive, LEAGUES, Ev } from '../src/events.js';
 import { loadChannels, loadEpg, norm } from '../src/playlist.js';
 import { matchEvent } from '../src/matcher.js';
 
@@ -29,6 +29,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const host = req.headers['x-forwarded-host'] || req.headers.host;
     if (resource === 'manifest') { res.setHeader('Cache-Control', 'max-age=300'); return res.json(manifest(cfg)); }
 
+    if (resource === 'debug') return res.json({ sports: cfg.sports, leagues: await debugEvents(cfg.sports) });
     const events = await getEvents(cfg.sports);
     const [chs, epg] = await Promise.all([loadChannels(cfg.iptv), loadEpg(cfg.iptv)]);
     const genre = rawExtra?.startsWith('genre=') ? rawExtra.slice(6) : '';
