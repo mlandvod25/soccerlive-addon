@@ -15,25 +15,43 @@ export const LEAGUES = [
 export const SPORTS = [...new Set(LEAGUES.map(l => l.sport)), 'Cricket'];
 const d8 = (x: Date) => x.toISOString().slice(0, 10).replace(/-/g, '');
 
-async function espn(l: (typeof LEAGUES)[number], from: Date, to: Date): Promise<Ev[]> {
+type L = (typeof LEAGUES)[number];
+const parse = (l: L, e: any): Ev | null => {
   try {
-    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${l.path}/scoreboard?dates=${d8(from)}-${d8(to)}&limit=300`);
-    const j: any = await r.json();
-    return (j.events || []).map((e: any): Ev => {
-      const c = e.competitions?.[0], t = c?.competitors || [];
-      const two = t.length === 2 && t[0].team;
-      const home = t.find((x: any) => x.homeAway === 'home') || t[0], away = t.find((x: any) => x.homeAway === 'away') || t[1];
-      const teams = two ? [home.team.displayName, away.team.displayName] : [];
-      if (two) for (const x of [home, away]) if (x.team.shortDisplayName) teams.push(x.team.shortDisplayName);
-      return {
-        id: `mla:${l.path.replace('/', '_')}:${e.id}`, sport: l.sport, league: l.name,
-        title: two ? `${home.team.shortDisplayName || home.team.displayName} vs ${away.team.shortDisplayName || away.team.displayName}` : e.name,
-        teams, start: Date.parse(e.date), state: e.status?.type?.state || 'pre',
-        broadcasts: [...(c?.broadcasts || []).flatMap((b: any) => b.names || []), ...(c?.geoBroadcasts || []).map((g: any) => g.media?.shortName)].filter(Boolean),
-        logos: two ? [home.team.logo, away.team.logo].filter(Boolean) : [],
-      };
-    });
-  } catch { return []; }
+    const c = e.competitions?.[0], t = c?.competitors || [];
+    const two = t.length === 2 && !!t[0]?.team;
+    const home = t.find((x: any) => x.homeAway === 'home') || t[0], away = t.find((x: any) => x.homeAway === 'away') || t[1];
+    const nm = (x: any) => x.team.shortDisplayName || x.team.displayName || x.team.name;
+    const teams: string[] = two ? [home.team.displayName || nm(home), away.team.displayName || nm(away), nm(home), nm(away)] : [];
+    return {
+      id: `mla:${l.path.replace('/', '_')}:${e.id}`, sport: l.sport, league: l.name,
+      title: two ? `${nm(home)} vs ${nm(away)}` : e.name || e.shortName, teams,
+      start: Date.parse(e.date), state: e.status?.type?.state || c?.status?.type?.state || 'pre',
+      broadcasts: [...(c?.broadcasts || []).flatMap((b: any) => b.names || []), ...(c?.geoBroadcasts || []).map((g: any) => g.media?.shortName)].filter(Boolean),
+      logos: two ? [home.team.logo, away.team.logo].filter(Boolean) : [],
+    };
+  } catch { return null; }
+};
+async function espnGet(l: L, q: string): Promise<any[]> {
+  const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${l.path}/scoreboard?${q}`, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`${l.path} HTTP ${r.status}`);
+  return ((await r.json()) as any).events || [];
+}
+async function espn(l: L): Promise<{ evs: Ev[]; n: number; err?: string }> {
+  const day = (o: number) => d8(new Date(Date.now() + o * 864e5));
+  let raw: any[] = [], err: string | undefined;
+  try { raw = await espnGet(l, `dates=${day(-1)}-${day(7)}&limit=300`); } catch (e: any) { err = String(e.message || e); }
+  if (!raw.length) { // fallback: single days (some leagues ignore ranges)
+    const days = await Promise.all([0, 1, 2, 3].map(o => espnGet(l, `dates=${day(o)}`).catch((e: any) => { err = String(e.message || e); return []; })));
+    raw = days.flat();
+  }
+  const seen = new Set<string>(), evs: Ev[] = [];
+  for (const e of raw) { const v = parse(l, e); if (v && !seen.has(v.id) && !isNaN(v.start)) { seen.add(v.id); evs.push(v); } }
+  return { evs, n: raw.length, err };
+}
+export async function debugEvents(sports: string[]) {
+  const ls = LEAGUES.filter(l => sports.includes(l.sport));
+  return Promise.all(ls.map(async l => { const r = await espn(l); return { league: l.name, raw: r.n, parsed: r.evs.length, err: r.err }; }));
 }
 async function cricket(): Promise<Ev[]> {
   const k = process.env.CRICAPI_KEY; if (!k) return [];
@@ -48,9 +66,8 @@ async function cricket(): Promise<Ev[]> {
 }
 export async function getEvents(sports: string[]): Promise<Ev[]> {
   return cached(`ev:${sports.join(',')}`, 120, async () => {
-    const from = new Date(Date.now() - 864e5), to = new Date(Date.now() + 7 * 864e5);
-    const all = await Promise.all([
-      ...LEAGUES.filter(l => sports.includes(l.sport)).map(l => espn(l, from, to)),
+        const all = await Promise.all([
+      ...LEAGUES.filter(l => sports.includes(l.sport)).map(l => espn(l).then(r => r.evs)),
       sports.includes('Cricket') ? cricket() : Promise.resolve([]),
     ]);
     return all.flat().sort((a, b) => a.start - b.start);
