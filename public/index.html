@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MLA LIVE SPORTS</title>
+<style>:root{--bg:#fff;--fg:#111;--c:#f2f3f7;--a:#4b5bff}@media(prefers-color-scheme:dark){:root{--bg:#0f1224;--fg:#eee;--c:#1b2040}}
+body{font:16px system-ui;background:var(--bg);color:var(--fg);max-width:520px;margin:auto;padding:20px}
+input,select,textarea,button{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #8886;background:var(--c);color:var(--fg);box-sizing:border-box;font:inherit}
+button{background:var(--a);color:#fff;border:0;font-weight:600}label.s{display:inline-block;margin:4px 10px 4px 0}label.s input{width:auto}</style></head><body>
+<h1>MLA LIVE SPORTS</h1>
+<select id="type"><option value="xtream">Xtream Codes</option><option value="m3u">M3U URL</option></select>
+<div id="x"><input id="host" placeholder="Host (http://server:port)"><input id="user" placeholder="Username"><input id="pass" type="password" placeholder="Password"></div>
+<div id="m" hidden><input id="m3u" placeholder="M3U URL"></div>
+<input id="epg" placeholder="EPG URL (optional)">
+<select id="tz"></select>
+<textarea id="favs" rows="3" placeholder="Favourite teams/leagues, one per line"></textarea>
+<div id="sp"></div>
+<label class="s"><input type="checkbox" id="mv"> Multiview-friendly stream lists</label>
+<button onclick="gen()">Generate install URL</button><p id="out"></p>
+<script>
+const SP=["Football","Cricket","NBA","NFL","MLB","NHL","Formula 1","Tennis"];
+const $=i=>document.getElementById(i);
+$('sp').innerHTML=SP.map(s=>`<label class="s"><input type="checkbox" value="${s}" checked> ${s}</label>`).join('');
+$('tz').innerHTML=Intl.supportedValuesOf('timeZone').map(z=>`<option>${z}</option>`).join('');
+$('tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone;
+$('type').onchange=()=>{$('x').hidden=$('type').value!='xtream';$('m').hidden=!$('x').hidden};
+async function gen(){
+ const iptv={type:$('type').value,host:$('host').value.trim(),user:$('user').value.trim(),pass:$('pass').value,m3u:$('m3u').value.trim(),epg:$('epg').value.trim()};
+ const r=await(await fetch('/api/token',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({iptv,tz:$('tz').value,
+  favs:$('favs').value.split('\n').map(s=>s.trim()).filter(Boolean),sports:[...document.querySelectorAll('#sp input:checked')].map(i=>i.value),mv:$('mv').checked})})).json();
+ $('out').innerHTML=`<a href="${r.stremio}">Open in Stremio / Nuvio</a><br><input readonly value="${r.url}" onclick="this.select()">`;
+}
+</script></body></html>
