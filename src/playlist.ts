@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { cached } from './cache.js';
-export interface Ch { name: string; group: string; id: string; url: string; n: string }
+export interface Ch { name: string; group: string; id: string; url: string; n: string; src?: string }
 export interface Prog { ch: string; s: number; e: number; t: string }
 export const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9 ]/g, ' ').replace(/\b(fc|cf|afc|sc|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
