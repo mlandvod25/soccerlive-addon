@@ -31,7 +31,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (resource === 'debug') return res.json({ sports: cfg.sports, leagues: await debugEvents(cfg.sports) });
     const events = await getEvents(cfg.sports);
-    const [chs, epg] = await Promise.all([loadChannels(cfg.iptv), loadEpg(cfg.iptv)]);
+    const srcs: any[] = cfg.iptvs || [cfg.iptv];
+    const [lists, epgs] = await Promise.all([
+      Promise.all(srcs.map(i => loadChannels(i).catch(() => []))),
+      Promise.all(srcs.map(i => loadEpg(i).catch(() => []))),
+    ]);
+    const chs = lists.flatMap((l, k) => l.map(c => ({ ...c, src: srcs[k].label || `Playlist ${k + 1}` })));
+    const epg = epgs.flat();
     const genre = rawExtra?.startsWith('genre=') ? rawExtra.slice(6) : '';
 
     const poster = (e: Ev) => {
@@ -62,7 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader('Cache-Control', 'max-age=30');
       const streams = matchEvent(ev, chs, epg).map(m => ({
         name: `MLA ${m.hd ? 'HD' : ''}${cfg.mv ? ' [MV]' : ''}`.trim(),
-        title: `${m.ch.name}\n${m.high ? '✅ Likely match' : '❓ Possible match'}${m.eng ? '' : ' • non-English'}`,
+        title: `${m.ch.name}${srcs.length > 1 ? ` · ${m.ch.src}` : ''}\n${m.high ? '✅ Likely match' : '❓ Possible match'}${m.eng ? '' : ' • non-English'}`,
         url: m.ch.url, behaviorHints: { notWebReady: true, bingeGroup: `mla-${ev.id}` } }));
       return res.json({ streams });
     }
