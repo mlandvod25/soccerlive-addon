@@ -1,5 +1,6 @@
 import { Ev } from './events.js';
 import { Ch, Prog, norm } from './playlist.js';
+import { broadcasterScore, isEventChannel, SPORT_KEY } from './broadcasters.js';
 const BC: [string, RegExp][] = [
   ['espn', /espn/], ['tnt', /\btnt\b|bt sport/], ['nbc', /nbc|peacock|usa network/], ['cbs', /cbs|paramount/], ['fox', /fox|fs1|fs2/],
   ['abc', /\babc\b|espn/], ['nfl', /nfl|redzone/], ['mlb', /mlb/], ['nhl', /nhl/], ['sky', /sky sport/], ['bbc', /bbc/], ['itv', /itv/],
@@ -25,10 +26,13 @@ export function matchEvent(ev: Ev, chs: Ch[], epg: Prog[], max = 12): Match[] {
     const s = ch.n, g = norm(ch.group); let sc = 0;
     if (ch.id && epgIds.has(ch.id)) sc += 80;
     if (both(s)) sc += 90; else if (any(s)) sc += /vs|live|match|game|event|ppv/.test(s) ? 40 : 30;
-    if (bcs.some(b => BC.some(([k, re]) => b.includes(k) && re.test(s)))) sc += 35;
+    const dict = broadcasterScore(ch.name, ch.group, SPORT_KEY[ev.sport] || '');
+    if (dict) sc += Math.round(20 + dict * 0.2);
+    if (bcs.some(b => BC.some(([k, re]) => b.includes(k) && re.test(s)))) sc += dict ? 10 : 25;
+    if (sc >= 30 && isEventChannel(ch.name) && any(s)) sc += 10;
     if (GEN[ev.sport]?.test(`${s} ${g}`)) sc += 25;
     if (sc < 30) continue;
-    const txt = `${s} ${g}`, hd = HD.test(txt), eng = ENG.test(txt) || !FOREIGN.test(txt);
+    const txt = `${s} ${g}`, hd = HD.test(txt), eng = ENG.test(txt) || !FOREIGN.test(txt) || dict > 0;
     sc += eng ? 12 : -20;
     if (ENG.test(txt)) sc += 5;
     if (hd) sc += 8;
